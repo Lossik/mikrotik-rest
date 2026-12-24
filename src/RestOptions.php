@@ -23,19 +23,25 @@ final readonly class RestOptions
     /**
      * @param bool $https false = plain HTTP, which sends the password in every request in clear (RouterOS 7.9+)
      * @param int|null $port null = 443 with HTTPS and 80 without (see effectivePort())
-     * @param float $connectTimeout the limit for opening the connection, the TLS handshake included
+     * @param float $connectTimeout the limit for opening a connection, the TLS handshake included; with
+     *                              TlsOptions::fingerprint() RestTransport::connect() opens two in a row
      * @param float $responseTimeout the limit for a response. cURL counts its limit from the start of the request, so
      *                               a response may take up to connectTimeout longer. RouterOS itself ends a command
      *                               after about 60 s; keep this above it, otherwise its answer is thrown away while
      *                               the command keeps running on the router
-     * @throws \InvalidArgumentException a port outside 1-65535, a limit outside 0.001-1000000 s
+     * @param TlsOptions|null $tls null = TlsOptions::verified(); only with HTTPS
+     * @throws \InvalidArgumentException a port outside 1-65535, a limit outside 0.001-1000000 s, $tls without HTTPS
      */
     public function __construct(
         public bool $https = true,
         public ?int $port = null,
         public float $connectTimeout = 10.0,
         public float $responseTimeout = 75.0,
+        public ?TlsOptions $tls = null,
     ) {
+        if ($tls !== null && !$https) {
+            throw new \InvalidArgumentException('The option tls needs HTTPS');
+        }
         if ($port !== null && ($port < 1 || $port > 65535)) {
             throw new \InvalidArgumentException(sprintf('The port %d is not between 1 and 65535', $port));
         }

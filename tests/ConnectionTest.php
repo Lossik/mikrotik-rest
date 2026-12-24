@@ -8,6 +8,7 @@ use Lossik\DeviceCommunication\Command;
 use Lossik\DeviceCommunication\ConnectionException;
 use Lossik\DeviceCommunication\TimeoutException;
 use Lossik\Mikrotik\Rest\Tests\Support\FakeRouter;
+use Lossik\Mikrotik\Rest\TlsOptions;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Medium;
 use PHPUnit\Framework\TestCase;
@@ -21,22 +22,26 @@ use PHPUnit\Framework\TestCase;
 final class ConnectionTest extends TestCase
 {
     /**
-     * @return iterable<string, array{float, float}>
+     * @return iterable<string, array{float, float, TlsOptions|null}>
      */
     public static function limitsWithSilentHandshake(): iterable
     {
-        yield 'shorter than responseTimeout' => [0.5, 60.0];
-        yield 'longer than responseTimeout' => [1.0, 0.1];
+        yield 'shorter than responseTimeout' => [0.5, 60.0, null];
+        yield 'longer than responseTimeout' => [1.0, 0.1, null];
+        yield 'with a fingerprint' => [0.5, 60.0, TlsOptions::fingerprint(str_repeat('0', 64))];
     }
 
     #[DataProvider('limitsWithSilentHandshake')]
-    public function testSilenceInTheTlsHandshakeRunsOutOfConnectTimeout(float $connect, float $response): void
-    {
+    public function testSilenceInTheTlsHandshakeRunsOutOfConnectTimeout(
+        float $connect,
+        float $response,
+        ?TlsOptions $tls,
+    ): void {
         $router = FakeRouter::start();
         $started = hrtime(true);
 
         try {
-            $router->connect(https: true, connectTimeout: $connect, responseTimeout: $response);
+            $router->connect(https: true, connectTimeout: $connect, responseTimeout: $response, tls: $tls);
             self::fail('connect() succeeded without a TLS handshake');
         } catch (TimeoutException $e) {
             self::assertSame('connectTimeout', $e->limit);

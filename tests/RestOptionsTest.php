@@ -5,9 +5,19 @@ declare(strict_types=1);
 namespace Lossik\Mikrotik\Rest\Tests;
 
 use Lossik\Mikrotik\Rest\RestOptions;
+use Lossik\Mikrotik\Rest\TlsOptions;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
+/**
+ * @phpstan-type Arguments array{
+ *     https?: bool,
+ *     port?: int,
+ *     connectTimeout?: float,
+ *     responseTimeout?: float,
+ *     tls?: TlsOptions,
+ * }
+ */
 final class RestOptionsTest extends TestCase
 {
     /**
@@ -28,12 +38,13 @@ final class RestOptionsTest extends TestCase
     }
 
     /**
-     * @return iterable<string, array{array{port?: int, connectTimeout?: float, responseTimeout?: float}}>
+     * @return iterable<string, array{Arguments}>
      */
     public static function refused(): iterable
     {
         yield 'port 0' => [['port' => 0]];
         yield 'port above 65535' => [['port' => 70000]];
+        yield 'tls without HTTPS' => [['https' => false, 'tls' => TlsOptions::verified()]];
         foreach (['connectTimeout', 'responseTimeout'] as $name) {
             yield "$name 0 (cURL: no limit)" => [[$name => 0.0]];
             yield "$name below a millisecond" => [[$name => 0.0001]];
@@ -44,7 +55,7 @@ final class RestOptionsTest extends TestCase
     }
 
     /**
-     * @param array{port?: int, connectTimeout?: float, responseTimeout?: float} $arguments
+     * @param Arguments $arguments
      */
     #[DataProvider('refused')]
     public function testValueOutOfRangeIsRefused(array $arguments): void

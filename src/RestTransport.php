@@ -27,6 +27,9 @@ use Lossik\DeviceCommunication\UnsupportedOperationException;
  */
 final class RestTransport implements Transport
 {
+    /** ETIMEDOUT on Linux, macOS and Windows */
+    private const TIMEOUT_ERRNOS = [110, 60, 10060];
+
     /**
      * @param \CurlHandle|null $curl null = closed
      * @param string $baseUrl 'https://host:port'
@@ -37,7 +40,8 @@ final class RestTransport implements Transport
 
     /**
      * Verifies the login with one `/system/identity/print`, so the user needs the policies `read`, `api` and
-     * `rest-api`. With HTTPS the certificate and the host name are verified against the CA certificates of the system.
+     * `rest-api`. With HTTPS the router is authenticated as RestOptions::$tls says, by default its certificate and
+     * host name are verified against the CA certificates of the system.
      *
      * @param string $host a host name, an IPv4 address or an IPv6 address (with or without brackets), without a port
      * @throws \InvalidArgumentException the host is none of these, the user name contains `:` or NUL, the password
@@ -46,7 +50,8 @@ final class RestTransport implements Transport
      * @throws TrapException the router refused the verifying command (e.g. a missing policy)
      * @throws TimeoutException 'connectTimeout' or 'responseTimeout'
      * @throws ProtocolException the answer does not come from the REST API
-     * @throws ConnectionException the router is unreachable, or the TLS handshake failed
+     * @throws ConnectionException the router is unreachable, or the TLS handshake failed (e.g. its certificate is not
+     *                             trusted; the password was not sent)
      * @throws CommunicationException
      */
     public static function connect(
@@ -62,18 +67,13 @@ final class RestTransport implements Transport
         if (str_contains($password, "\x00")) {
             throw new \InvalidArgumentException('The password must not contain a NUL byte');
         }
-        $baseUrl = sprintf(
-            '%s://%s:%d',
-            $options->https ? 'https' : 'http',
-            self::urlHost($host),
-            $options->effectivePort(),
-        );
+        $address = self::urlHost($host) . ':' . $options->effectivePort();
         $connectTimeout = (int) ceil($options->connectTimeout * 1000);
         $curl = curl_init();
         if ($curl === false) {
             throw new ConnectionException('Cannot initialise cURL');
         }
-        $transport = new self($curl, $baseUrl);
+        $transport = new self($curl, ($options->https ? 'https://' : 'http://') . $address);
         $transport->setOptions([
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_POST => true,
@@ -92,6 +92,15 @@ final class RestTransport implements Transport
             // cURL counts this limit from the start of the request, connecting included
             CURLOPT_TIMEOUT_MS => $connectTimeout + (int) ceil($options->responseTimeout * 1000),
         ]);
+        if ($options->https) {
+            $tls = $options->tls ?? TlsOptions::verified();
+            $transport->setOptions($tls->curlOptions());
+            if ($tls->sha256 !== null) {
+                $transport->setOptions([
+                    CURLOPT_PINNEDPUBLICKEY => self::publicKeyPin($address, $tls->sha256, $options->connectTimeout),
+                ]);
+            }
+        }
         $transport->execute(new Command('/system/identity', 'print'));
 
         return $transport;
@@ -160,6 +169,61 @@ final class RestTransport implements Transport
             $this->close();
             throw new ConnectionException('cURL refused an option of the request');
         }
+    }
+
+    /**
+     * Checks the fingerprint of the certificate on a connection of its own, because cURL can check only the public key.
+     *
+     * @return string the pin of its public key for cURL
+     * @throws ConnectionException
+     */
+    private static function publicKeyPin(string $address, string $sha256, float $connectTimeout): string
+    {
+        $context = stream_context_create(['ssl' => [
+            'verify_peer' => false,
+            'verify_peer_name' => false,
+            'peer_fingerprint' => ['sha256' => $sha256],
+            'capture_peer_cert' => true,
+        ]]);
+        $started = hrtime(true);
+        // a failed TLS handshake leaves errno 0 and no errstr; its reason is only in the warnings
+        $warnings = [];
+        set_error_handler(static function (int $level, string $warning) use (&$warnings): bool {
+            $warnings[] = $warning;
+
+            return true;
+        }, E_WARNING);
+        try {
+            $stream = stream_socket_client(
+                'ssl://' . $address,
+                $errno,
+                $errstr,
+                $connectTimeout,
+                STREAM_CLIENT_CONNECT,
+                $context,
+            );
+        } finally {
+            restore_error_handler();
+        }
+        if ($stream === false) {
+            $message = sprintf('Cannot connect to ssl://%s: %s', $address, implode('; ', $warnings));
+            $timedOut = in_array($errno, self::TIMEOUT_ERRNOS, true)
+                || ($errno === 0 && (hrtime(true) - $started) / 1e9 >= $connectTimeout);
+            throw $timedOut
+                ? new TimeoutException($message, 'connectTimeout')
+                : new ConnectionException($message);
+        }
+        fclose($stream);
+        $ssl = stream_context_get_options($context)['ssl'] ?? null;
+        $certificate = is_array($ssl) ? $ssl['peer_certificate'] ?? null : null;
+        $key = $certificate instanceof \OpenSSLCertificate ? openssl_pkey_get_public($certificate) : false;
+        $pem = $key === false ? null : (openssl_pkey_get_details($key)['key'] ?? null);
+        if (!is_string($pem)) {
+            throw new ConnectionException(sprintf('Cannot read the public key of the certificate of %s', $address));
+        }
+        $der = base64_decode((string) preg_replace('/-----[^-]+-----|\s/', '', $pem));
+
+        return 'sha256//' . base64_encode(hash('sha256', $der, true));
     }
 
     /**

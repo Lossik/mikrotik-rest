@@ -6,6 +6,7 @@ namespace Lossik\Mikrotik\Rest\Tests\Support;
 
 use Lossik\Mikrotik\Rest\RestOptions;
 use Lossik\Mikrotik\Rest\RestTransport;
+use Lossik\Mikrotik\Rest\TlsOptions;
 
 /**
  * An HTTP server in its own process (fake-router.php) that replays the given replies and records the requests.
@@ -26,9 +27,14 @@ final class FakeRouter
 
     /**
      * @param list<Reply> $replies
+     * @param list<string> $tls
      */
-    private function __construct(string $address, array $replies, private readonly string $recordFile)
-    {
+    private function __construct(
+        string $address,
+        array $replies,
+        private readonly string $recordFile,
+        array $tls = [],
+    ) {
         $script = array_map(
             static fn (array $reply): array => ['bytes' => base64_encode($reply['bytes'])] + $reply,
             $replies,
@@ -39,6 +45,7 @@ final class FakeRouter
             $address,
             $recordFile,
             base64_encode(json_encode($script, JSON_THROW_ON_ERROR)),
+            ...$tls,
         ], [1 => ['pipe', 'w']], $pipes);
         if ($process === false) {
             throw new \RuntimeException('Cannot start the fake router');
@@ -75,7 +82,33 @@ final class FakeRouter
      */
     public static function startOn(string $address, array ...$replies): self
     {
-        return new self($address, array_values($replies), (string) tempnam(sys_get_temp_dir(), 'fake-router'));
+        return new self($address, array_values($replies), self::recordFile());
+    }
+
+    /**
+     * A router over TLS that accepts every request.
+     *
+     * @param non-empty-list<string> $certificates the PEM file (certificate and key) for each connection in turn, the
+     *                                             last one for all the others
+     */
+    public static function startTls(array $certificates, string $address = '127.0.0.1'): self
+    {
+        return new self($address, [], self::recordFile(), $certificates);
+    }
+
+    /**
+     * A router over TLS without a certificate, i.e. with anonymous Diffie-Hellman only.
+     *
+     * @param string $dhParameters a PEM file
+     */
+    public static function startAnonymousTls(string $dhParameters): self
+    {
+        return new self('127.0.0.1', [], self::recordFile(), ['anonymous', $dhParameters]);
+    }
+
+    private static function recordFile(): string
+    {
+        return (string) tempnam(sys_get_temp_dir(), 'fake-router');
     }
 
     /**
@@ -101,12 +134,13 @@ final class FakeRouter
         bool $https = false,
         float $connectTimeout = 10.0,
         float $responseTimeout = 75.0,
+        ?TlsOptions $tls = null,
     ): RestTransport {
         return RestTransport::connect(
             $host,
             self::USER,
             self::PASSWORD,
-            new RestOptions($https, $this->port, $connectTimeout, $responseTimeout),
+            new RestOptions($https, $this->port, $connectTimeout, $responseTimeout, $tls),
         );
     }
 

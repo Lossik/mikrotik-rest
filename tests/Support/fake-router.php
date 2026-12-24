@@ -1,7 +1,10 @@
 <?php
 
 /**
- * The server process of FakeRouter: php fake-router.php <address> <record file> <base64 JSON of the replies>.
+ * The server process of FakeRouter: php fake-router.php <address> <record file> <base64 JSON of the replies> [<TLS>].
+ *
+ * <TLS> is either `anonymous <file with DH parameters>`, or the certificate files for the connections in turn (the last
+ * one stays for the rest). Without it the server speaks plain HTTP.
  *
  * One process serves all connections, because cURL keeps the old one open while it uses a new one. The replies are
  * given out in the order the requests arrive, whatever the connection; when they run out, the answer is `[]`.
@@ -14,6 +17,9 @@ $deadline = microtime(true) + 20;
 
 /** @var array{string, string, string, string} $argv */
 [, $address, $recordFile, $script] = $argv;
+/** @var list<string> $tls */
+$tls = array_slice($argv, 4);
+$anonymous = ($tls[0] ?? null) === 'anonymous';
 /** @var list<array{bytes: string, drip: bool, close: bool}> $replies */
 $replies = json_decode((string) base64_decode($script, true), true, 512, JSON_THROW_ON_ERROR);
 
@@ -29,6 +35,8 @@ $clients = [];
 $received = [];
 /** @var array<int, string> $dripping */
 $dripping = [];
+/** @var array<int, true> $handshaking */
+$handshaking = [];
 $connections = 0;
 
 while (microtime(true) < $deadline) {
@@ -49,10 +57,37 @@ while (microtime(true) < $deadline) {
             if ($client !== false) {
                 $clients[++$connections] = $client;
                 $received[$connections] = '';
+                if ($tls !== []) {
+                    stream_set_blocking($client, false);
+                    // PHP enables no DH parameters by itself, and without them there is no anonymous cipher
+                    $options = $anonymous
+                        ? ['ciphers' => 'ADH:@SECLEVEL=0', 'security_level' => 0, 'dh_param' => $tls[1]]
+                        : ['local_cert' => $tls[min($connections, count($tls)) - 1]];
+                    foreach ($options as $name => $value) {
+                        stream_context_set_option($client, 'ssl', $name, $value);
+                    }
+                    $handshaking[$connections] = true;
+                }
             }
             continue;
         }
+        if (isset($handshaking[$id])) {
+            $done = @stream_socket_enable_crypto($stream, true, STREAM_CRYPTO_METHOD_TLS_SERVER);
+            if ($done === 0) {
+                continue;
+            }
+            unset($handshaking[$id]);
+            if ($done === false) {
+                fclose($stream);
+                unset($clients[$id]);
+                continue;
+            }
+        }
         $bytes = @fread($stream, 65536);
+        // over TLS nothing may be there to read yet, e.g. only a part of a record has arrived
+        if ($tls !== [] && $bytes === '' && !feof($stream)) {
+            continue;
+        }
         if ($bytes === false || $bytes === '') {
             fclose($stream);
             unset($clients[$id]);
