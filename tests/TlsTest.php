@@ -61,8 +61,19 @@ final class TlsTest extends TestCase
         copy(self::$dir . '/A.crt', self::$dir . '/dir empty/A.crt');
         // a name that OpenSSL would take for two directories
         copy(self::$dir . '/A.crt', self::$dir . '/A' . PATH_SEPARATOR . 'copy.crt');
-        // sorts before the certificate and is not one, as a link that points nowhere
+        // all sort before the certificate and are not one: as a link that points nowhere, a file left empty and a
+        // broken one
         mkdir(self::$dir . '/dir A/00000000.0');
+        touch(self::$dir . '/dir A/00000000.1');
+        file_put_contents(
+            self::$dir . '/dir A/00000000.2',
+            "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n",
+        );
+        // the form of "openssl x509 -trustout", which OpenSSL loads too
+        self::createCaDirectory('dir trusted', 'A');
+        $trusted = (string) (glob(self::$dir . '/dir trusted/*.0') ?: [])[0];
+        $pem = (string) file_get_contents($trusted);
+        file_put_contents($trusted, str_replace(' CERTIFICATE-----', ' TRUSTED CERTIFICATE-----', $pem));
     }
 
     public static function tearDownAfterClass(): void
@@ -87,6 +98,7 @@ final class TlsTest extends TestCase
     {
         yield 'CA file' => [['A', null], 'A'];
         yield 'CA directory' => [[null, 'dir A'], 'A'];
+        yield 'CA directory with a certificate in the trusted form' => [[null, 'dir trusted'], 'A'];
         yield 'CA directory with two certificates, one of them' => [[null, 'dir A+B'], 'A'];
         yield 'CA directory with two certificates, the other one' => [[null, 'dir A+B'], 'B'];
         yield 'CA file and directory, certificate in the file' => [['A', 'dir C'], 'A'];

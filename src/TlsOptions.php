@@ -111,8 +111,17 @@ final readonly class TlsOptions
     {
         foreach (is_dir($capath) ? (array) @scandir($capath) : [] as $name) {
             $file = $capath . '/' . $name;
-            // the names by which OpenSSL looks certificates up; a link left behind by a deleted one is not a file
-            if (preg_match('/^[0-9a-f]{8}\.\d+$/D', (string) $name) === 1 && is_file($file)) {
+            if (
+                // the names by which OpenSSL looks certificates up
+                preg_match('/^[0-9a-f]{8}\.\d+$/D', (string) $name) === 1
+                // a certificate cURL can load: not an empty, broken or unreadable file, nor a link left behind.
+                // openssl_x509_read() does not know the TRUSTED form, which OpenSSL loads
+                && @openssl_x509_read(str_replace(
+                    'TRUSTED CERTIFICATE',
+                    'CERTIFICATE',
+                    (string) @file_get_contents($file),
+                )) !== false
+            ) {
                 return $file;
             }
         }
