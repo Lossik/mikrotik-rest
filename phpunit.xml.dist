@@ -10,6 +10,7 @@
          enforceTimeLimit="true"
          defaultTimeLimit="0"
          timeoutForMediumTests="10"
+         timeoutForLargeTests="120"
          displayDetailsOnTestsThatTriggerDeprecations="true"
          displayDetailsOnTestsThatTriggerWarnings="true">
     <testsuites>
@@ -22,6 +23,10 @@
             <group>live</group>
         </exclude>
     </groups>
+    <php>
+        <env name="MIKROTIK_LIVE_PORT_HTTP" value="18080"/>
+        <env name="MIKROTIK_LIVE_PORT_HTTPS" value="18443"/>
+    </php>
     <source ignoreIndirectDeprecations="true">
         <include>
             <directory>src</directory>

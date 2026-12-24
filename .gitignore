@@ -3,3 +3,4 @@
 /composer.dev.*
 /.phpunit.cache/
 /.cache/
+/.matrix-versions

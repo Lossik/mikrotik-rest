@@ -10,3 +10,28 @@ unit:
           - php:8.5.13-cli
   script:
     - bash tools/ci.sh
+
+chr:
+  image: php:8.2.36-cli
+  timeout: 30m
+  variables:
+    CHR_CACHE: $CI_PROJECT_DIR/.cache/chr
+    CHR_LIVE_TIMEOUT: "600"
+  parallel:
+    matrix:
+      - CHR_VERSION:
+          - "7.24.5"
+          - "7.1"
+  script:
+    - bash tools/chr/tests/run.sh
+    - |
+      bash tools/chr/run-live.sh || {
+        rc=$?
+        if [ "$rc" = 78 ]; then
+          echo "RouterOS $CHR_VERSION unavailable; see the GitHub matrix availability issue"
+        else
+          exit "$rc"
+        fi
+      }
+  after_script:
+    - bash tools/chr/chr.sh stop
