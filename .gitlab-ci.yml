@@ -1,0 +1,12 @@
+unit:
+  image: $PHP_IMAGE
+  timeout: 15m
+  parallel:
+    matrix:
+      - PHP_IMAGE:
+          - php:8.2.36-cli
+          - php:8.3.37-cli
+          - php:8.4.28-cli
+          - php:8.5.13-cli
+  script:
+    - bash tools/ci.sh

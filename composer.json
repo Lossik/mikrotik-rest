@@ -1,0 +1,40 @@
+{
+    "name": "lossik/mikrotik-rest",
+    "description": "MikroTik RouterOS REST API client (HTTPS, RouterOS 7.1 and newer) for lossik/device-communication",
+    "type": "library",
+    "license": "MIT",
+    "require": {
+        "php": "^8.2",
+        "ext-curl": "*",
+        "ext-iconv": "*",
+        "ext-openssl": "*",
+        "lossik/device-communication": "^3.1"
+    },
+    "require-dev": {
+        "lossik/mikrotik-api": "^3.0",
+        "phpunit/phpunit": "^11.5",
+        "phpstan/phpstan": "^2.1",
+        "squizlabs/php_codesniffer": "^4.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "Lossik\\Mikrotik\\Rest\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Lossik\\Mikrotik\\Rest\\Tests\\": "tests/"
+        }
+    },
+    "scripts": {
+        "test": "phpunit",
+        "test:live": "phpunit --group live",
+        "stan": "phpstan analyse --memory-limit=1G",
+        "cs": "phpcs",
+        "ci": [
+            "@cs",
+            "@stan",
+            "@test"
+        ]
+    }
+}
