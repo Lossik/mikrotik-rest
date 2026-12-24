@@ -4,7 +4,7 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project follows
 [Semantic Versioning](https://semver.org/).
 
-## [3.0.0] - unreleased
+## [3.0.0] - 2026-12-24
 
 The first release. The major number follows the line of `lossik/device-communication` 3.x, `lossik/mikrotik-api` and
 `lossik/mikrotik-ssh`.
