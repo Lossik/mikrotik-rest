@@ -34,7 +34,8 @@ final readonly class TlsOptions
      * The certificate chain and the host name are verified (the default). When $cafile or $capath is given, only the
      * certificates in them are trusted, not those of the system.
      *
-     * @param string|null $cafile a PEM file of trusted certificates; null (with $capath null) = the system CA store
+     * @param string|null $cafile a PEM file of trusted certificates; null (with $capath null) = what cURL uses in PHP
+     *                            (openssl.cafile or curl.cainfo of php.ini, otherwise its default)
      * @param string|null $capath a directory of trusted certificates (hashed names, see `openssl rehash`)
      */
     public static function verified(?string $cafile = null, ?string $capath = null): self

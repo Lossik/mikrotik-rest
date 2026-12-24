@@ -41,7 +41,7 @@ final class RestTransport implements Transport
     /**
      * Verifies the login with one `/system/identity/print`, so the user needs the policies `read`, `api` and
      * `rest-api`. With HTTPS the router is authenticated as RestOptions::$tls says, by default its certificate and
-     * host name are verified against the CA certificates of the system.
+     * host name are verified against the CA certificates cURL uses (see TlsOptions::verified()).
      *
      * @param string $host a host name, an IPv4 address or an IPv6 address (with or without brackets), without a port
      * @throws \InvalidArgumentException the host is none of these, the user name contains `:` or NUL, the password
