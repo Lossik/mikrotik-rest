@@ -37,7 +37,8 @@ final readonly class TlsOptions
      * @param string|null $cafile a PEM file of trusted certificates; null (with $capath null) = what cURL uses in PHP
      *                            (openssl.cafile or curl.cainfo of php.ini, otherwise its default)
      * @param string|null $capath a directory of trusted certificates (hashed names, see `openssl rehash`)
-     * @throws \InvalidArgumentException the name of $cafile holds PATH_SEPARATOR and there is no $capath
+     * @throws \InvalidArgumentException the name of $cafile holds PATH_SEPARATOR and there is no $capath, or $capath is
+     *                                   a directory whose name holds it
      */
     public static function verified(?string $cafile = null, ?string $capath = null): self
     {
@@ -48,6 +49,15 @@ final readonly class TlsOptions
                 'The name of the CA file must not hold "%s" (cURL would read it as a list of directories): %s',
                 PATH_SEPARATOR,
                 $cafile,
+            ));
+        }
+
+        // the same for the directory: cURL would trust the directories its name splits into instead of it
+        if ($capath !== null && str_contains($capath, PATH_SEPARATOR) && @is_dir($capath)) {
+            throw new \InvalidArgumentException(sprintf(
+                'The name of the CA directory must not hold "%s" (cURL would read it as a list of directories): %s',
+                PATH_SEPARATOR,
+                $capath,
             ));
         }
 
@@ -111,22 +121,31 @@ final readonly class TlsOptions
     {
         foreach (is_dir($capath) ? (array) @scandir($capath) : [] as $name) {
             $file = $capath . '/' . $name;
-            if (
-                // the names by which OpenSSL looks certificates up
-                preg_match('/^[0-9a-f]{8}\.\d+$/D', (string) $name) === 1
-                // a certificate cURL can load: not an empty, broken or unreadable file, nor a link left behind.
-                // openssl_x509_read() does not know the TRUSTED form, which OpenSSL loads
-                && @openssl_x509_read(str_replace(
-                    'TRUSTED CERTIFICATE',
-                    'CERTIFICATE',
-                    (string) @file_get_contents($file),
-                )) !== false
-            ) {
+            // the names by which OpenSSL looks certificates up; not an empty, broken or unreadable file, nor a link
+            // left behind by a deleted certificate
+            if (preg_match('/^[0-9a-f]{8}\.\d+$/D', (string) $name) === 1 && self::isCertificateFile($file)) {
                 return $file;
             }
         }
         throw new ConnectionException(
             sprintf('No certificate to trust in %s (hashed names expected, see openssl rehash)', $capath),
         );
+    }
+
+    /**
+     * Every PEM block has to be a certificate: cURL loads the whole file and fails on a broken block, while
+     * openssl_x509_read() reads only the first one, and does not know the TRUSTED form, which OpenSSL loads.
+     */
+    private static function isCertificateFile(string $file): bool
+    {
+        $pem = str_replace('TRUSTED CERTIFICATE', 'CERTIFICATE', (string) @file_get_contents($file));
+        $blocks = array_slice(explode('-----BEGIN ', $pem), 1);
+        foreach ($blocks as $block) {
+            if (@openssl_x509_read('-----BEGIN ' . $block) === false) {
+                return false;
+            }
+        }
+
+        return $blocks !== [];
     }
 }

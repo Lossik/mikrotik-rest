@@ -69,6 +69,17 @@ final class TlsTest extends TestCase
             self::$dir . '/dir A/00000000.2',
             "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n",
         );
+        // a certificate followed by a broken one: cURL fails on the whole file
+        file_put_contents(
+            self::$dir . '/dir A/00000000.3',
+            file_get_contents(self::$dir . '/B.crt') . "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n",
+        );
+        // two certificates in one file, which cURL loads
+        self::createCaDirectory('dir bundle', 'B');
+        $bundle = (string) (glob(self::$dir . '/dir bundle/*.0') ?: [])[0];
+        file_put_contents($bundle, file_get_contents(self::$dir . '/A.crt'), FILE_APPEND);
+        // one directory, although OpenSSL would take its name for two
+        self::createCaDirectory('dir C' . PATH_SEPARATOR . 'dir A', 'C');
         // the form of "openssl x509 -trustout", which OpenSSL loads too
         self::createCaDirectory('dir trusted', 'A');
         $trusted = (string) (glob(self::$dir . '/dir trusted/*.0') ?: [])[0];
@@ -99,6 +110,7 @@ final class TlsTest extends TestCase
         yield 'CA file' => [['A', null], 'A'];
         yield 'CA directory' => [[null, 'dir A'], 'A'];
         yield 'CA directory with a certificate in the trusted form' => [[null, 'dir trusted'], 'A'];
+        yield 'CA directory with two certificates in one file' => [[null, 'dir bundle'], 'A'];
         yield 'CA directory with two certificates, one of them' => [[null, 'dir A+B'], 'A'];
         yield 'CA directory with two certificates, the other one' => [[null, 'dir A+B'], 'B'];
         yield 'CA file and directory, certificate in the file' => [['A', 'dir C'], 'A'];
@@ -181,6 +193,26 @@ final class TlsTest extends TestCase
         $this->expectException(\InvalidArgumentException::class);
 
         TlsOptions::verified(cafile: self::$dir . '/A' . PATH_SEPARATOR . 'copy.crt');
+    }
+
+    /**
+     * @return iterable<string, array{string|null}>
+     */
+    public static function cafilesBesideADirectoryNamedLikeAList(): iterable
+    {
+        yield 'without a CA file' => [null];
+        yield 'with a CA file' => ['A'];
+    }
+
+    #[DataProvider('cafilesBesideADirectoryNamedLikeAList')]
+    public function testCaDirectoryNamedLikeAListOfDirectoriesIsRefused(?string $cafile): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+
+        TlsOptions::verified(
+            $cafile === null ? null : self::$dir . "/$cafile.crt",
+            self::$dir . '/dir C' . PATH_SEPARATOR . 'dir A',
+        );
     }
 
     public function testNothingListeningIsAConnectionErrorWithAFingerprint(): void

@@ -105,7 +105,8 @@ A proxy set in the environment is not used.
   hashed file names of `openssl rehash`. The name of a CA file given without a directory must not hold `:` (on
   Windows `;`), `verified()` throws `\InvalidArgumentException`: cURL would trust the directories the name splits
   into. Restricting the trust to your CA file or directory was verified with cURL built on OpenSSL; with another TLS
-  library of cURL check it before relying on it.
+  library of cURL check it before relying on it. The name of a CA directory must not hold `:` (on Windows `;`)
+  either, `verified()` throws `\InvalidArgumentException` for such an existing directory.
 - `fingerprint()`: `connect()` checks the fingerprint on a connection of its own (so it opens two, each with its own
   `connectTimeout`), before the password is sent. From then on the transport checks the public key: a certificate
   renewed with the same key is accepted until the next `connect()`.

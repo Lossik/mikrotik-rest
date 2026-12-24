@@ -10,6 +10,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 - `TlsOptions::verified(capath:)` without `cafile`: an empty or broken file under a hashed name that sorted before the
   certificates made `connect()` fail, although the directory held a valid one.
+- `TlsOptions::verified(capath:)` with a directory whose own name holds `:` (on Windows `;`): the name was read as a
+  list of directories, and those were trusted. It now throws `\InvalidArgumentException`.
 
 ## [3.0.0] - 2026-12-24
 
