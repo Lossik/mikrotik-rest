@@ -59,6 +59,8 @@ final class TlsTest extends TestCase
         self::createCaDirectory('dir empty');
         // a certificate under a name OpenSSL does not look up
         copy(self::$dir . '/A.crt', self::$dir . '/dir empty/A.crt');
+        // a name that OpenSSL would take for two directories
+        copy(self::$dir . '/A.crt', self::$dir . '/A' . PATH_SEPARATOR . 'copy.crt');
         // sorts before the certificate and is not one, as a link that points nowhere
         mkdir(self::$dir . '/dir A/00000000.0');
     }
@@ -90,6 +92,8 @@ final class TlsTest extends TestCase
         yield 'CA file and directory, certificate in the file' => [['A', 'dir C'], 'A'];
         yield 'CA file and directory, certificate in the directory' => [['C', 'dir A'], 'A'];
         yield 'CA file and a directory without certificates' => [['A', 'dir empty'], 'A'];
+        // refused without a directory, see testCaFileNamedLikeAListOfDirectoriesIsRefusedWithoutADirectory()
+        yield 'CA file named like a list, with a directory' => [['A' . PATH_SEPARATOR . 'copy', 'dir C'], 'A'];
         yield 'fingerprint' => ['other name', 'other name'];
         yield 'fingerprint in upper case' => ['OTHER NAME', 'other name'];
         yield 'fingerprint, IPv6 host' => ['A', 'A', '::1'];
@@ -158,6 +162,13 @@ final class TlsTest extends TestCase
         }
 
         self::assertSame([], $router->requests());
+    }
+
+    public function testCaFileNamedLikeAListOfDirectoriesIsRefusedWithoutADirectory(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+
+        TlsOptions::verified(cafile: self::$dir . '/A' . PATH_SEPARATOR . 'copy.crt');
     }
 
     public function testNothingListeningIsAConnectionErrorWithAFingerprint(): void

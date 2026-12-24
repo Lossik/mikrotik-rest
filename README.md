@@ -102,8 +102,10 @@ A proxy set in the environment is not used.
 - `verified()` without arguments uses the CA certificates cURL uses in PHP: `openssl.cafile` or `curl.cainfo` of
   php.ini, otherwise the default of cURL (on Windows set one of them).
 - `verified()`: the certificate has to name the host you connect to (in its `subjectAltName`). A CA directory uses the
-  hashed file names of `openssl rehash`. Restricting the trust to your CA file or directory was verified with cURL
-  built on OpenSSL; with another TLS library of cURL check it before relying on it.
+  hashed file names of `openssl rehash`. The name of a CA file given without a directory must not hold `:` (on
+  Windows `;`), `verified()` throws `\InvalidArgumentException`: cURL would trust the directories the name splits
+  into. Restricting the trust to your CA file or directory was verified with cURL built on OpenSSL; with another TLS
+  library of cURL check it before relying on it.
 - `fingerprint()`: `connect()` checks the fingerprint on a connection of its own (so it opens two, each with its own
   `connectTimeout`), before the password is sent. From then on the transport checks the public key: a certificate
   renewed with the same key is accepted until the next `connect()`.

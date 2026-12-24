@@ -37,9 +37,20 @@ final readonly class TlsOptions
      * @param string|null $cafile a PEM file of trusted certificates; null (with $capath null) = what cURL uses in PHP
      *                            (openssl.cafile or curl.cainfo of php.ini, otherwise its default)
      * @param string|null $capath a directory of trusted certificates (hashed names, see `openssl rehash`)
+     * @throws \InvalidArgumentException the name of $cafile holds PATH_SEPARATOR and there is no $capath
      */
     public static function verified(?string $cafile = null, ?string $capath = null): self
     {
+        // curlOptions() then gives cURL the file as the CA directory too, and OpenSSL splits that one on
+        // PATH_SEPARATOR into directories it would trust; an empty value is no way out, cURL refuses it on Linux
+        if ($capath === null && $cafile !== null && str_contains($cafile, PATH_SEPARATOR)) {
+            throw new \InvalidArgumentException(sprintf(
+                'The name of the CA file must not hold "%s" (cURL would read it as a list of directories): %s',
+                PATH_SEPARATOR,
+                $cafile,
+            ));
+        }
+
         return new self([CURLOPT_SSL_VERIFYPEER => true, CURLOPT_SSL_VERIFYHOST => 2], $cafile, $capath);
     }
 
