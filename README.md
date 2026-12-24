@@ -114,7 +114,8 @@ A proxy set in the environment is not used.
 
 All runtime errors implement `Lossik\DeviceCommunication\CommunicationException`. Programming errors do not:
 `\InvalidArgumentException` (host, user name, password, options) and `UnsupportedOperationException` (`listen`, a
-refused query). Nothing is sent then.
+refused query). Nothing is sent then. A malformed fingerprint or a CA directory without certificates shows up in
+`connect()` as a `ConnectionException`, also with nothing sent.
 
 | exception | when | transport |
 |---|---|---|

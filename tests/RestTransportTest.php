@@ -104,6 +104,62 @@ final class RestTransportTest extends TestCase
         self::assertSame([['POST ' . $path . ' HTTP/1.1', 'application/json', $body]], $sent);
     }
 
+    public function testBigBodyIsSentWithoutAskingToContinue(): void
+    {
+        $router = FakeRouter::start();
+        $source = str_repeat('a', 1_100_000);
+
+        // above 1 MB cURL would add `Expect: 100-continue` on its own
+        $router->connect()->execute(new Command('/system/script', 'add', ['source' => $source]));
+
+        $request = $router->commands()[0];
+        self::assertSame(
+            [null, strlen('{"source":""}') + strlen($source)],
+            [$request['headers']['Expect'] ?? null, strlen($request['body'])],
+        );
+    }
+
+    /**
+     * @return iterable<string, array{mixed}>
+     */
+    public static function valuesThatAreNotStrings(): iterable
+    {
+        yield 'a number' => [1500];
+        yield 'a list' => [['*1', '*2']];
+    }
+
+    #[DataProvider('valuesThatAreNotStrings')]
+    public function testAttributeThatIsNotAStringIsNotSent(mixed $value): void
+    {
+        $router = FakeRouter::start();
+        $transport = $router->connect();
+
+        try {
+            /** @phpstan-ignore argument.type */
+            $transport->execute(new Command('/x', 'set', ['.id' => $value]));
+            self::fail('The value was accepted');
+        } catch (\TypeError) {
+        }
+
+        self::assertSame([], $router->commands());
+    }
+
+    public function testRedirectIsNotFollowed(): void
+    {
+        $router = FakeRouter::start(
+            FakeRouter::raw("HTTP/1.1 307 X\r\nLocation: /elsewhere\r\nContent-Length: 0\r\n\r\n"),
+        );
+        $transport = $router->connect();
+
+        try {
+            $transport->execute(new Command('/x', 'add'));
+            self::fail('The redirect was accepted');
+        } catch (ProtocolException) {
+        }
+
+        self::assertCount(1, $router->commands());
+    }
+
     /**
      * @return iterable<string, array{Command}>
      */
@@ -146,6 +202,7 @@ final class RestTransportTest extends TestCase
         yield 'an empty object is not a row' => ['[{}]', new Result([])];
         yield 'an empty object alone' => ['{}', new Result([])];
         yield 'ret' => ['{"ret":"*1A"}', new Result([], '*1A')];
+        yield 'a new line after the JSON' => ["{\"ret\":\"*1A\"}\r\n", new Result([], '*1A')];
         yield 'one object' => ['{"name":"router","ret":"x"}', new Result([['name' => 'router', 'ret' => 'x']])];
         yield 'raw control character' => ["[{\"comment\":\"a\x01b\"}]", new Result([['comment' => "a\x01b"]])];
         yield 'byte that is not UTF-8' => ["[{\"comment\":\"a\xF8b\"}]", new Result([['comment' => "a\xF8b"]])];
@@ -236,7 +293,6 @@ final class RestTransportTest extends TestCase
         yield 'HTML 403' => [403, self::HTML];
         yield 'HTML 404' => [404, self::HTML];
         yield 'HTML 501' => [501, self::HTML];
-        yield 'redirect' => [302, '[]'];
         yield 'invalid JSON' => [200, '[{"a":"b"'];
         yield 'JSON that is not an object or a list' => [200, '"a"'];
         yield 'list of strings' => [200, '["a"]'];

@@ -140,6 +140,7 @@ final class ConnectTest extends TestCase
     public function testNothingIsSentWhenCurlRefusesAnOption(): void
     {
         $router = FakeRouter::start();
+        $ignoreArguments = (string) ini_set('zend.exception_ignore_args', '0');
 
         try {
             // longer than the 8 MB cURL takes for a string option
@@ -150,10 +151,15 @@ final class ConnectTest extends TestCase
                 new RestOptions(https: false, port: $router->port),
             );
             self::fail('connect() succeeded');
-        } catch (ConnectionException) {
+        } catch (ConnectionException $e) {
+        } finally {
+            ini_set('zend.exception_ignore_args', $ignoreArguments);
         }
 
         self::assertSame([], $router->requests());
+        // here the password is inside the options of cURL
+        // not assertStringNotContainsString(): a failure would print all 8 MB
+        self::assertFalse(str_contains(self::argumentsInTrace($e), str_repeat('x', 100)), 'The trace has the password');
     }
 
     public function testExceptionDoesNotCarryThePassword(): void
@@ -169,13 +175,20 @@ final class ConnectTest extends TestCase
             ini_set('zend.exception_ignore_args', $ignoreArguments);
         }
 
+        $arguments = self::argumentsInTrace($e);
+        self::assertStringContainsString(FakeRouter::USER, $arguments);
+        self::assertStringNotContainsString(FakeRouter::PASSWORD, $arguments);
+    }
+
+    private static function argumentsInTrace(\Throwable $e): string
+    {
         $arguments = '';
         foreach ($e->getTrace() as $frame) {
             if (($frame['class'] ?? null) === RestTransport::class) {
                 $arguments .= print_r($frame['args'] ?? [], true);
             }
         }
-        self::assertStringContainsString(FakeRouter::USER, $arguments);
-        self::assertStringNotContainsString(FakeRouter::PASSWORD, $arguments);
+
+        return $arguments;
     }
 }

@@ -261,30 +261,40 @@ final class RestTransport implements Transport
      */
     private static function requestBody(Command $command): string
     {
-        $body = $command->attributes;
+        // numeric names become int keys, and the values of the attributes, unlike the two lists, must be strings
+        $members = [];
+        foreach ($command->attributes as $name => $value) {
+            $members[$name] = self::encode($value);
+        }
         if ($command->query !== null) {
             if ($command->verb !== 'print') {
                 throw new UnsupportedOperationException(
                     sprintf('The REST API takes a query only with print, not with %s', $command->verb),
                 );
             }
-            $body['.query'] = array_map(
+            $members['.query'] = self::encodeList(array_map(
                 static fn (string $word): string => substr($word, 1),
                 QueryWords::compile($command->query),
-            );
+            ));
         }
         if ($command->proplist !== []) {
-            $body['.proplist'] = $command->proplist;
+            $members['.proplist'] = self::encodeList($command->proplist);
         }
-        // member by member: PHP turns numeric names into int keys, and json_encode() would write a list
-        $members = [];
-        foreach ($body as $name => $value) {
-            $members[] = self::encode((string) $name) . ':' . (is_array($value)
-                ? '[' . implode(',', array_map(self::encode(...), $value)) . ']'
-                : self::encode($value));
+        // member by member: json_encode() would write numeric names as a list
+        $json = [];
+        foreach ($members as $name => $value) {
+            $json[] = self::encode((string) $name) . ':' . $value;
         }
 
-        return '{' . implode(',', $members) . '}';
+        return '{' . implode(',', $json) . '}';
+    }
+
+    /**
+     * @param list<string> $values
+     */
+    private static function encodeList(array $values): string
+    {
+        return '[' . implode(',', array_map(self::encode(...), $values)) . ']';
     }
 
     private static function encode(string $value): string
@@ -312,7 +322,8 @@ final class RestTransport implements Transport
         for ($i = 0; $i < 0x20; $i++) {
             $escapes[chr($i)] = sprintf('\u%04x', $i);
         }
-        $json = json_decode((string) iconv('ISO-8859-1', 'UTF-8', strtr($response, $escapes)));
+        // whitespace after the JSON must survive the replacement, e.g. a final new line
+        $json = json_decode((string) iconv('ISO-8859-1', 'UTF-8', strtr(rtrim($response, " \t\r\n"), $escapes)));
 
         if ($status >= 400 && $json instanceof \stdClass) {
             if (is_int($json->error ?? null)) {

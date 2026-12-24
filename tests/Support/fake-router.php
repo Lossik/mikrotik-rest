@@ -63,6 +63,8 @@ while (microtime(true) < $deadline) {
                     $options = $anonymous
                         ? ['ciphers' => 'ADH:@SECLEVEL=0', 'security_level' => 0, 'dh_param' => $tls[1]]
                         : ['local_cert' => $tls[min($connections, count($tls)) - 1]];
+                    // HTTP/2 is offered, so a client that would take it sends a request this server records as such
+                    $options['alpn_protocols'] = 'h2,http/1.1';
                     foreach ($options as $name => $value) {
                         stream_context_set_option($client, 'ssl', $name, $value);
                     }
